@@ -11,64 +11,116 @@
             return params.get(name);
         }
 
-        function isMobile() {
-            return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        // Alapvető formai ellenőrzés: OAuth authorization code jellemzően alfanumerikus / kötőjel / aláhúzás / pont
+        function isValidAuthCode(code) {
+            return typeof code === "string" && /^[A-Za-z0-9._-]{4,256}$/.test(code);
         }
 
-        function redirectToApp() {
-            const code = getQueryParam('code');
+        // Kibővített mobil/tablet felismerés (tabletek és desktop-mode user-agent esetére is)
+        function isMobile() {
+            if (navigator.userAgentData && typeof navigator.userAgentData.mobile === "boolean" && navigator.userAgentData.mobile) {
+                return true;
+            }
+            const ua = navigator.userAgent || "";
+            const isTouchTablet = /Android/i.test(ua) || (navigator.maxTouchPoints && navigator.maxTouchPoints > 1 && /Macintosh|Linux/i.test(ua));
+            return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || Boolean(isTouchTablet);
+        }
 
-            if (!code) {
-                document.body.innerHTML = "<p>No auth code found.</p>";
+        function buildDeepLink(code) {
+            return "myturntable://boxauth?code=" + encodeURIComponent(code);
+        }
+
+        function triggerAppOpen(deepLink) {
+            try {
+                window.location.assign(deepLink);
+            } catch (e) {
+                window.location.href = deepLink;
+            }
+        }
+
+        function bindOpenButton(buttonId, deepLink) {
+            const btn = document.getElementById(buttonId);
+            if (!btn) return;
+            btn.setAttribute("href", deepLink);
+            btn.addEventListener("click", function (e) {
+                e.preventDefault();
+                triggerAppOpen(deepLink);
+            });
+        }
+
+        window.addEventListener("DOMContentLoaded", function () {
+            const errorParam = getQueryParam("error");
+            const code = getQueryParam("code");
+
+            if (errorParam) {
+                document.getElementById("statusText").textContent = "Authorization error: " + errorParam;
                 return;
             }
 
-            const deepLink = "myturntable://boxauth?code=" + encodeURIComponent(code);
+            if (!isValidAuthCode(code)) {
+                document.getElementById("statusText").textContent = "Invalid or missing auth code.";
+                return;
+            }
+
+            const deepLink = buildDeepLink(code);
+            bindOpenButton("openAppBtn", deepLink);
+            bindOpenButton("desktopOpenAppBtn", deepLink);
 
             if (isMobile()) {
-                // AUTOMATIKUS deep-link mobilon
-                window.location.href = deepLink;
+                // Régi módszer: automatikus deep-link kísérlet mobilon és tableten
+                triggerAppOpen(deepLink);
 
-                // Biztonsági fallback: ha nem nyílik meg az app
-                setTimeout(() => {
+                // Biztonsági fallback: ha a böngésző elnyelte az automatikus ugrást, megjelenik a kézi gomb
+                setTimeout(function () {
                     document.getElementById("fallback").style.display = "block";
-                }, 2000);
+                }, 1500);
             } else {
-                // Desktop fallback
+                // Desktop mód: megjeleníti a kódot és egy kattintható gombot is az app megnyitásához
+                document.getElementById("statusText").style.display = "none";
                 document.getElementById("desktop").style.display = "block";
-                document.getElementById("code").innerText = code;
+                document.getElementById("code").textContent = code;
             }
-        }
-
-        window.onload = redirectToApp;
+        });
     </script>
 
     <style>
-        body { font-family: sans-serif; text-align: center; margin-top: 40px; }
+        body { font-family: sans-serif; text-align: center; margin-top: 40px; padding: 0 16px; }
         .button {
             display: inline-block;
             padding: 14px 22px;
             background: #007aff;
-            color: white;
+            color: #ffffff;
             border-radius: 10px;
             text-decoration: none;
             font-size: 18px;
-            margin-top: 20px;
+            margin-top: 16px;
+        }
+        pre {
+            display: inline-block;
+            text-align: left;
+            background: #f4f4f6;
+            padding: 12px 16px;
+            border-radius: 8px;
+            word-break: break-all;
+            max-width: 100%;
         }
     </style>
 </head>
 
 <body>
-    <p>Redirecting to MyTurntable...</p>
+    <p id="statusText">Redirecting to MyTurntable...</p>
 
     <div id="fallback" style="display:none;">
         <p>If the app did not open automatically, tap below:</p>
-        <a class="button" href="#" onclick="window.location.href = deepLink;">Open MyTurntable</a>
+        <a id="openAppBtn" class="button" href="#">Open MyTurntable</a>
     </div>
 
     <div id="desktop" style="display:none;">
         <p>Auth code (desktop mode):</p>
         <pre id="code"></pre>
+        <div>
+            <a id="desktopOpenAppBtn" class="button" href="#">Open MyTurntable</a>
+        </div>
     </div>
 </body>
 </html>
